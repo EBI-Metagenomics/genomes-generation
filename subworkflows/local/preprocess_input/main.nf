@@ -21,7 +21,7 @@ include { FASTP as FASTP_SINGLE                } from '../../../modules/nf-core/
 include { FASTP as FASTP_PAIRED                } from '../../../modules/nf-core/fastp/main'
 
 
-workflow PREPARE_INPUT {
+workflow PREPROCESS_INPUT {
 
     take:
     assembly_and_reads  // channel: [ val(meta), path(assembly), [ path(reads) ] ]

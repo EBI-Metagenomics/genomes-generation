@@ -6,9 +6,10 @@
 
 include { CLEAN_AND_FILTER_BINS              } from '../subworkflows/local/clean_and_filter_bins/main'
 include { PROKARYOTIC_GENOME_EVALUATION      } from '../subworkflows/local/prokaryotic_genome_evaluation/main'
-include { GENOME_TAXONOMY_AND_RNA            } from '../subworkflows/local/genome_taxonomy_and_rna/main'
+include { TAXONOMY_ASSIGNMENT                } from '../subworkflows/local/taxonomy_assignment/main'
+include { RNA_DETECTION                      } from '../subworkflows/local/rna_detection/main'
 
-include { genomeMetadataHeader; genomeMetadataLine; isMediumQuality; parseCoverageFiles; qualityCsvLine } from '../subworkflows/local/utils_genome_evaluation'
+include { domainFromLineage; genomeMetadataHeader; genomeMetadataLine; isMediumQuality; parseCoverageFiles; parseDrepClusters; parseRnaDecision; qualityCsvLine; withMagTaxonomy } from '../subworkflows/local/utils_genome_evaluation'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -155,22 +156,47 @@ workflow PROK_MAGS_GENERATION {
         .combine( COVERAGE_RECYCLER.out.mag_coverage.map { _meta, coverage_files -> parseCoverageFiles(coverage_files) } )
         .map { meta, fasta, coverage -> [ meta + [ genome_coverage: coverage[fasta.name] ], fasta ] }
 
-    /* --  Taxonomy (GTDB-Tk -> NCBI) and RNA of cluster representatives, lineage propagated to cluster members -- */
-    GENOME_TAXONOMY_AND_RNA(
-        prok_genomes_coverage,
-        DREP_DEREPLICATE.out.fastas,
-        DREP_DEREPLICATE.out.summary_tables,
+    /* --  dRep cluster representative of every genome: meta.drep_representative (file name) -- */
+    prok_genomes_clustered = prok_genomes_coverage
+        .combine( DREP_DEREPLICATE.out.summary_tables.map { _meta, tables -> parseDrepClusters([ tables ].flatten()) } )
+        .map { meta, fasta, clusters -> [ meta + [ drep_representative: clusters[fasta.name] ], fasta ] }
+
+    // MAGs: the cluster representatives
+    prok_mags_input = prok_genomes_clustered
+        .filter { meta, fasta -> meta.drep_representative == fasta.name }
+
+    /* --  Taxonomy of MAGs (gtdbtk) -- */
+    TAXONOMY_ASSIGNMENT(
+        prok_mags_input,
         'gtdbtk',
-        null,                   // cat_db - not used with GTDB-Tk
+        null,                   // cat_db - not used with GTDB-Tk,
         params.gtdbtk_db,
         gtdbMetadata(params.gtdbtk_ar53_metadata, params.gtdbtk_db, 'ar53'),
-        gtdbMetadata(params.gtdbtk_bac120_metadata, params.gtdbtk_db, 'bac120'),
+        gtdbMetadata(params.gtdbtk_bac120_metadata, params.gtdbtk_db, 'bac120')
+    )
+
+    prok_mags_taxonomy = TAXONOMY_ASSIGNMENT.out.lineage
+        .join( prok_mags_input, failOnMismatch: true )
+        .map { meta, lineage, fasta -> [ meta + [ NCBI_lineage: lineage, domain: meta.domain ?: domainFromLineage(lineage) ], fasta ] }
+
+    /* --  tRNA and rRNA of MAGs -- */
+    RNA_DETECTION(
+        prok_mags_taxonomy,
         params.trna_limit,
         params.rrna_limit
     )
 
-    // meta: completeness, contamination, stats_generation_software, genome_coverage, NCBI_lineage, domain (bac/arc), RNA_presence (MAGs)
-    prok_genomes_annotated = GENOME_TAXONOMY_AND_RNA.out.genomes
+    prok_mags = prok_mags_taxonomy
+        .join( RNA_DETECTION.out.rna_detected, failOnMismatch: true )
+        .map { meta, fasta, rna_decision -> [ meta + [ RNA_presence: parseRnaDecision(rna_decision) ], fasta ] }
+
+    // all genomes: MAGs keep their values, other cluster members get lineage and domain of their MAG
+    prok_genomes_annotated = prok_genomes_clustered
+        .combine( prok_mags.map { meta, fasta -> [ fasta.name, meta ] }.toList().map { mags -> mags.collectEntries() } )
+        .map { meta, fasta, mags -> [ withMagTaxonomy(meta, fasta, mags), fasta ] }
+
+    // meta: completeness, contamination, stats_generation_software, genome_coverage, drep_representative,
+    //       NCBI_lineage, domain (bac/arc), RNA_presence (MAGs)
 
     prok_metadata = prok_genomes_annotated
         .map { meta, fasta -> genomeMetadataLine(meta, fasta) }
@@ -201,7 +227,7 @@ workflow PROK_MAGS_GENERATION {
     bins_fastas  = COMPRESS_BINS.out.compressed.collect()
     metadata     = prok_metadata                              // TSV of meta values of all genomes
     genomes      = prok_genomes_annotated                     // channel: [ val(meta), path(fasta) ] qs50 bins, values in meta
-    mags         = GENOME_TAXONOMY_AND_RNA.out.representatives // channel: [ val(meta), path(fasta) ] MAGs (dRep representatives), values in meta
+    mags         = prok_mags                                  // channel: [ val(meta), path(fasta) ] MAGs (dRep representatives), values in meta
     versions     = ch_versions
     progress_log = ch_log
 }

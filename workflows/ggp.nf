@@ -7,7 +7,7 @@
 include { EUK_MAGS_GENERATION        } from './eukaryotic_mags_generation'
 include { PROK_MAGS_GENERATION       } from './prokaryotic_mags_generation'
 
-include { PREPARE_INPUT              } from '../subworkflows/local/prepare_input/main'
+include { PREPROCESS_INPUT           } from '../subworkflows/local/preprocess_input/main'
 include { BINNING                    } from '../subworkflows/local/binning/main'
 include { UPLOAD_MAGS                } from '../subworkflows/local/upload'
 include { UPLOAD_MAGS as UPLOAD_BINS } from '../subworkflows/local/upload'

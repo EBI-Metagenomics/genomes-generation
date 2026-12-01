@@ -6,9 +6,10 @@
 include { EUKCC_MERGE as EUKCC_MERGE_CONCOCT          } from '../subworkflows/local/eukcc_merge_bins/main'
 include { EUKCC_MERGE as EUKCC_MERGE_METABAT          } from '../subworkflows/local/eukcc_merge_bins/main'
 include { EUKARYOTIC_GENOME_EVALUATION               } from '../subworkflows/local/eukaryotic_genome_evaluation/main'
-include { GENOME_TAXONOMY_AND_RNA                    } from '../subworkflows/local/genome_taxonomy_and_rna/main'
+include { TAXONOMY_ASSIGNMENT                        } from '../subworkflows/local/taxonomy_assignment/main'
+include { RNA_DETECTION                              } from '../subworkflows/local/rna_detection/main'
 
-include { genomeId; genomeMetadataHeader; genomeMetadataLine; isMediumQuality; isNotAssigned; parseCoverageFiles; qualityCsvLine } from '../subworkflows/local/utils_genome_evaluation'
+include { genomeId; genomeMetadataHeader; genomeMetadataLine; isMediumQuality; isNotAssigned; parseCoverageFiles; parseDrepClusters; parseRnaDecision; qualityCsvLine; withMagTaxonomy } from '../subworkflows/local/utils_genome_evaluation'
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     MODULES
@@ -239,27 +240,52 @@ workflow EUK_MAGS_GENERATION {
                       seed: 'genome,completeness,contamination,stats_generation_software',
                       storeDir: "${params.outdir}/${params.subdir_euks}/${params.subdir_stats}" )
 
-    /* --  Taxonomy (CAT_pack) and RNA of MAGs (cluster representatives), lineage propagated to cluster members -- */
     // coverage of the per-run dereplicated bins, kept in meta.genome_coverage
     euk_genomes_coverage = euk_genomes
         .combine( COVERAGE_RECYCLER_EUK.out.mag_coverage.map { _meta, coverage_files -> parseCoverageFiles(coverage_files) } )
         .map { meta, fasta, coverage -> [ meta + [ genome_coverage: coverage[fasta.name] ], fasta ] }
 
-    GENOME_TAXONOMY_AND_RNA(
-        euk_genomes_coverage,
-        DREP_DEREPLICATE_MAGS.out.fastas,
-        DREP_DEREPLICATE_MAGS.out.summary_tables,
+    /* --  dRep cluster representative of every genome: meta.drep_representative (file name) -- */
+    euk_genomes_clustered = euk_genomes_coverage
+        .combine( DREP_DEREPLICATE_MAGS.out.summary_tables.map { _meta, tables -> parseDrepClusters([ tables ].flatten()) } )
+        .map { meta, fasta, clusters -> [ meta + [ drep_representative: clusters[fasta.name] ], fasta ] }
+
+    // MAGs: the cluster representatives
+    euk_mags_input = euk_genomes_clustered
+        .filter { meta, fasta -> meta.drep_representative == fasta.name }
+
+    /* --  Taxonomy of MAGs (catpack) -- */
+    TAXONOMY_ASSIGNMENT(
+        euk_mags_input,
         'catpack',
         params.cat_db,
-        null,                   // gtdbtk_db - not used with CAT_pack
+        null,                   // gtdbtk_db - not used with CAT_pack,
         null,
-        null,
+        null
+    )
+
+    euk_mags_taxonomy = TAXONOMY_ASSIGNMENT.out.lineage
+        .join( euk_mags_input, failOnMismatch: true )
+        .map { meta, lineage, fasta -> [ meta + [ NCBI_lineage: lineage, domain: meta.domain ?: domainFromLineage(lineage) ], fasta ] }
+
+    /* --  tRNA and rRNA of MAGs -- */
+    RNA_DETECTION(
+        euk_mags_taxonomy,
         params.trna_limit,
         params.rrna_limit
     )
 
-    // meta: completeness, contamination, stats_generation_software, genome_coverage, NCBI_lineage (taxids), domain (euk), RNA_presence (MAGs)
-    euk_genomes_annotated = GENOME_TAXONOMY_AND_RNA.out.genomes
+    euk_mags = euk_mags_taxonomy
+        .join( RNA_DETECTION.out.rna_detected, failOnMismatch: true )
+        .map { meta, fasta, rna_decision -> [ meta + [ RNA_presence: parseRnaDecision(rna_decision) ], fasta ] }
+
+    // all genomes: MAGs keep their values, other cluster members get lineage and domain of their MAG
+    euk_genomes_annotated = euk_genomes_clustered
+        .combine( euk_mags.map { meta, fasta -> [ fasta.name, meta ] }.toList().map { mags -> mags.collectEntries() } )
+        .map { meta, fasta, mags -> [ withMagTaxonomy(meta, fasta, mags), fasta ] }
+
+    // meta: completeness, contamination, stats_generation_software, genome_coverage, drep_representative,
+    //       NCBI_lineage (taxids), domain (euk), RNA_presence (MAGs)
 
     euk_metadata = euk_genomes_annotated
         .map { meta, fasta -> genomeMetadataLine(meta, fasta) }
@@ -291,7 +317,7 @@ workflow EUK_MAGS_GENERATION {
     bins_fastas               = COMPRESS_BINS.out.compressed.collect()
     metadata                  = euk_metadata                               // TSV of meta values of all genomes
     genomes                   = euk_genomes_annotated                      // channel: [ val(meta), path(fasta) ] per-run dereplicated bins, values in meta
-    mags                      = GENOME_TAXONOMY_AND_RNA.out.representatives // channel: [ val(meta), path(fasta) ] MAGs (dRep representatives), values in meta
+    mags                      = euk_mags                                   // channel: [ val(meta), path(fasta) ] MAGs (dRep representatives), values in meta
     versions                  = ch_versions
     progress_log              = ch_log
     // for multiqc

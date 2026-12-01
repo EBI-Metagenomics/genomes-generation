@@ -162,3 +162,19 @@ def parseCoverageFiles(files) {
         [ (cols[0]): cols[1] ]
     }
 }
+
+//
+// meta of a genome after taxonomy and RNA of the MAGs (dRep representatives):
+// a MAG gets its own values, other cluster members get NCBI_lineage and domain of their MAG.
+// mags: [ MAG file name: MAG meta ]. Genomes dRep left out of clustering get no lineage.
+//
+def withMagTaxonomy(meta, fasta, mags) {
+    def mag = mags[meta.drep_representative]
+    if ( mag && fasta.name == meta.drep_representative ) {
+        return mag
+    }
+    return meta + [
+        NCBI_lineage: mag?.NCBI_lineage,
+        domain      : meta.domain ?: mag?.domain ?: domainFromLineage(mag?.NCBI_lineage)
+    ]
+}
