@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "fasta_binning_concoct"
+description: Runs the CONCOCT workflow of contig binning
+keywords:
+  - concoct
+  - binning
+  - metagenomics
+  - contigs
+components:
+  - concoct/concoct
+  - concoct/mergecutupclustering
+  - concoct/extractfastabins
+input:
+  - ch_fasta:
+      type: file
+      description: |
+        Structure: [ val(meta), path(fasta)]
+        File containing raw assembled contigs in uncompressed FASTA format.
+  - ch_concoct_input:
+      type: file
+      description: |
+        Structure: [ val(meta), path(tsv), path(cutup_fasta) ]
+        CONCOCT coverage table (concoct_coverage_table.py) and cut-up contigs
+        (cut_up_fasta.py), pre-computed by FEATURED_ALIGNMENT. Meta must be
+        identical between ch_fasta and ch_concoct_input entries.
+output:
+  - coverage_table:
+      type: file
+      description: |
+        Structure: [ val(meta), path(tsv)]
+        (Sub)contig coverage table
+  - original_csv:
+      type: file
+      description: |
+        Structure: [ val(meta), path(csv) ]
+        Original CONCOCT GT1000 output
+  - raw_clustering_csv:
+      type: file
+      description: |
+        Structure: [ val(meta), path(csv) ]
+        CSV containing information which subcontig is assigned to which cluster
+  - pca_original:
+      type: file
+      description: |
+        Structure: [ val(meta), path(csv) ]
+        CSV file containing untransformed PCA component values
+  - pca_transformed:
+      type: file
+      description: |
+        Structure: [ val(meta), path(csv) ]
+        CSV file transformed PCA component values
+  - cluster_table:
+      type: file
+      description: |
+        Structure: [ val(meta), path(csv) ]
+        CSV file containing final cluster assignments of original input contigs
+  - bins:
+      type: file
+      description: |
+        Structure: [ val(meta), path(<id>_concoct_bins) ]
+        Directory with FASTA files of CONCOCT predicted bin clusters, named
+        <prefix>_concoct_<cluster ID>.fa (empty if no bins were produced)
+authors:
+  - "@jfy133"
+maintainers:
+  - "@jfy133"

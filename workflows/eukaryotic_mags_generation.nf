@@ -3,26 +3,22 @@
     SUBWORKFLOWS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { EUKCC_MERGE as EUKCC_MERGE_CONCOCT          } from '../subworkflows/local/eukcc_merge'
-include { EUKCC_MERGE as EUKCC_MERGE_METABAT          } from '../subworkflows/local/eukcc_merge'
+include { EUKCC_MERGE as EUKCC_MERGE_CONCOCT          } from '../subworkflows/local/eukcc_merge_bins/main'
+include { EUKCC_MERGE as EUKCC_MERGE_METABAT          } from '../subworkflows/local/eukcc_merge_bins/main'
+include { EUKARYOTIC_GENOME_EVALUATION               } from '../subworkflows/local/eukaryotic_genome_evaluation/main'
+include { GENOME_TAXONOMY_AND_RNA                    } from '../subworkflows/local/genome_taxonomy_and_rna/main'
+
+include { genomeId; genomeMetadataHeader; genomeMetadataLine; isMediumQuality; isNotAssigned; parseCoverageFiles; qualityCsvLine } from '../subworkflows/local/utils_genome_evaluation'
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     MODULES
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { BAT                                        } from '../modules/local/cat/bat/bat'
-include { BAT_TAXONOMY_WRITER                        } from '../modules/local/cat/bat/bat_taxonomy_writer'
-include { PROPAGATE_TAXONOMY_TO_BINS                 } from '../modules/local/propagate_taxonomy_to_bins'
-include { BUSCO                                      } from '../modules/local/busco'
-include { BUSCO_EUKCC_QC                             } from '../modules/local/busco_qc'
 include { COVERAGE_RECYCLER as COVERAGE_RECYCLER_EUK } from '../modules/local/coverage_recycler'
 include { DREP_DEREPLICATE as DREP_DEREPLICATE_RUNS  } from '../modules/nf-core/drep/dereplicate/main'
 include { DREP_DEREPLICATE as DREP_DEREPLICATE_MAGS  } from '../modules/nf-core/drep/dereplicate/main'
-include { PIGZ as COMPRESS_MAGS                      } from '../modules/local/compress/pigz'
-include { PIGZ as COMPRESS_BINS                      } from '../modules/local/compress/pigz'
-include { FILTER_QUALITY                             } from '../modules/local/utils'
-include { CONCATENATE_QUALITY_FILES                  } from '../modules/local/euk_utils'
-include { MODIFY_QUALITY_FILE                        } from '../modules/local/euk_utils'
+include { PIGZ as COMPRESS_MAGS                      } from '../modules/nf-core/pigz/compress'
+include { PIGZ as COMPRESS_BINS                      } from '../modules/nf-core/pigz/compress'
 
 /*
     ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -66,24 +62,21 @@ workflow EUK_MAGS_GENERATION {
     )
     ch_versions = ch_versions.mix( EUKCC_MERGE_METABAT.out.versions )
 
-    // "genome,completeness,contamination" //
-    functionCATCSV = { item ->
-        def meta = item[0]
-        def list_files = [item[1], item[2]]
-        return tuple(meta, list_files)
-    }
-
-    CONCATENATE_QUALITY_FILES(
-        EUKCC_MERGE_CONCOCT.out.eukcc_csv
-        .join( EUKCC_MERGE_METABAT.out.eukcc_csv )
-        .map( functionCATCSV ), "quality_eukcc.csv" 
-    )
-    quality = CONCATENATE_QUALITY_FILES.out.concatenated_result
-
-    /* -- qs50 -- //
-    // [meta, concoct_bins, metabat_bins, merged_concoct, merged_metabat]
-    // combine concoct, metabat bins with merged bins (if any)
+    /*
+    * --- quality values from EukCC (run in EUKCC_MERGE), kept in meta ---
+    * meta: id (bin name), sample_id, domain, completeness, contamination, stats_generation_software
     */
+    eukcc_software = EUKCC_MERGE_CONCOCT.out.versions_eukcc
+        .mix( EUKCC_MERGE_METABAT.out.versions_eukcc )
+        .map { _process, tool, version -> "${tool}_v${version}" }
+        .first()
+
+    // per run: { bin file name: [ completeness, contamination ] }
+    eukcc_quality = EUKCC_MERGE_CONCOCT.out.eukcc_csv
+        .join( EUKCC_MERGE_METABAT.out.eukcc_csv )
+        .map { meta, concoct_csv, metabat_csv -> [ meta, parseEukccTables([ concoct_csv, metabat_csv ]) ] }
+
+    // per run: all concoct, metabat and merged bins
     eukcc_bins = input.concoct_input.map{meta, _assemblies, _reads, concoct, _depth -> [meta, concoct]}
         .join( input.metabat_input.map{meta, _assemblies, _reads, metabat, _depth -> [meta, metabat]} )
         .join( EUKCC_MERGE_CONCOCT.out.eukcc_merged_bins )
@@ -93,15 +86,14 @@ workflow EUK_MAGS_GENERATION {
             def all_files = []
             [concoct, metabat, eukcc_concoct, eukcc_metabat].each { folder ->
                 if (folder) {
-                    // Convert to file object to check properties
-                    def folderFile = file(folder)
-                    if (folderFile.exists()) {
-                        if (folderFile.isDirectory()) {
-                            folderFile.listFiles()?.each { file ->
-                                if (file.isFile()) all_files.add(file)
+                    def folder_file = file(folder)
+                    if (folder_file.exists()) {
+                        if (folder_file.isDirectory()) {
+                            folder_file.listFiles()?.each { bin_file ->
+                                if (bin_file.isFile()) all_files.add(bin_file)
                             }
                         } else {
-                            all_files.add(folderFile)
+                            all_files.add(folder_file)
                         }
                     }
                 }
@@ -109,30 +101,84 @@ workflow EUK_MAGS_GENERATION {
             [meta, all_files]
         }
 
-    FILTER_QUALITY( 
-        quality.join( eukcc_bins ),
-        "\t"  // delimiter in quality file is tab
-    )
+    // per run: [ meta, number of bins, [ [ genome_meta, fasta ], ... ] ]
+    // bins EukCC could not estimate (NA) have no quality and are left out
+    euk_genomes_by_run = eukcc_bins
+        .join( eukcc_quality )
+        .combine( eukcc_software )
+        .map { meta, bins, quality, software ->
+            def genomes = bins
+                .findAll { bin -> quality.containsKey(bin.name) }
+                .collect { bin ->
+                    def genome_meta = meta + [
+                        id                        : genomeId(bin),
+                        sample_id                 : meta.id,
+                        domain                    : 'euk',
+                        completeness              : quality[bin.name][0],
+                        contamination             : quality[bin.name][1],
+                        stats_generation_software : software
+                    ]
+                    [ genome_meta, bin ]
+                }
+            [ meta, bins.size(), genomes ]
+        }
+
+    if ( params.publish_all ) {
+        euk_genomes_by_run
+            .flatMap { _meta, _n_bins, genomes -> genomes.collect { genome -> qualityCsvLine(genome[0], genome[1], false) } }
+            .collectFile( name: "${params.ena_assembly_study_accession}_eukcc_before_filter_and_dedup.csv", newLine: true, sort: true,
+                          seed: 'genome,completeness,contamination',
+                          storeDir: "${params.outdir}/${params.subdir_euks}/${params.subdir_stats}" )
+    }
+
+    /* -- qs50: completeness >= 50 and contamination <= 5 -- */
+    euk_qs50_by_run = euk_genomes_by_run
+        .map { meta, n_bins, genomes -> [ meta, n_bins, genomes.findAll { genome -> isMediumQuality(genome[0]) } ] }
+
+    // progress log (read by logging_stats.py)
+    ch_filter_log = euk_qs50_by_run
+        .map { meta, n_bins, qs50 ->
+            "${meta.id}\tGGP:EUK_MAGS_GENERATION:FILTER_QUALITY\n    input_bins: ${n_bins}, filtered_bins: ${qs50.size() >= 2 ? qs50.size() : 0}\n"
+        }
+
+    // dRep needs at least 2 genomes per run
+    euk_qs50_for_drep = euk_qs50_by_run.filter { _meta, _n_bins, qs50 -> qs50.size() >= 2 }
+
+    // dRep --genomeInfo per run: <run>_drep_quality.csv
+    drep_runs_quality = euk_qs50_for_drep
+        .flatMap { meta, _n_bins, qs50 ->
+            qs50.collect { genome -> [ "${meta.id}_drep_quality.csv", qualityCsvLine(genome[0], genome[1], false) ] }
+        }
+        .collectFile( newLine: true, sort: true, seed: 'genome,completeness,contamination' )
+        .map { csv -> [ csv.name - '_drep_quality.csv', csv ] }
 
     /* -- Dereplicate per-run -- //
     // input: tuple (meta, genomes/*, quality_file)
     */
     DREP_DEREPLICATE_RUNS(
-        FILTER_QUALITY.out.qs50_filtered_genomes, 
+        euk_qs50_for_drep
+            .map { meta, _n_bins, qs50 -> [ meta.id, meta, qs50.collect { genome -> genome[1] } ] }
+            .join( drep_runs_quality, failOnMismatch: true )
+            .map { _id, meta, fastas, quality_csv -> [ meta, fastas, quality_csv ] },
         [[id:''], []]   // No previous dRep work directory
     )
     ch_versions = ch_versions.mix(DREP_DEREPLICATE_RUNS.out.versions)
-    
-    bins = DREP_DEREPLICATE_RUNS.out.fastas.map{ _meta, genomes -> genomes }.collect()
+
+    // per-run dereplicated genomes with their meta: [ meta, fasta ]
+    euk_meta_by_name = euk_qs50_for_drep
+        .flatMap { _meta, _n_bins, qs50 -> qs50.collect { genome -> [ genome[1].name, genome[0] ] } }
+    euk_runs_dereplicated = DREP_DEREPLICATE_RUNS.out.fastas
+        .flatMap { _meta, fastas -> [ fastas ].flatten().collect { fasta -> [ fasta.name, fasta ] } }
+        .join( euk_meta_by_name )
+        .map { _name, fasta, meta -> [ meta, fasta ] }
+
+    bins = euk_runs_dereplicated.map { _meta, fasta -> fasta }.collect()
 
     /* -- Aggregate quality file for all runs -- */
-    MODIFY_QUALITY_FILE( 
-        quality.map { _meta, quality_file -> quality_file }.collectFile(name: "all.csv", newLine: false), 
-        "aggregated_euk_quality.csv"
-    )
-    aggregated_quality = MODIFY_QUALITY_FILE.out.modified_result.map { modified_csv ->
-        [[id: "aggregated"], modified_csv]
-    }
+    aggregated_quality = euk_runs_dereplicated
+        .map { meta, fasta -> qualityCsvLine(meta, fasta, false) }
+        .collectFile( name: 'aggregated_euk_quality.csv', newLine: true, sort: true, seed: 'genome,completeness,contamination' )
+        .map { quality_csv -> [ [ id: 'aggregated' ], quality_csv ] }
 
     /* -- Dereplicate all MAGs in a study -- */
     DREP_DEREPLICATE_MAGS(
@@ -152,58 +198,76 @@ workflow EUK_MAGS_GENERATION {
     )
     ch_versions = ch_versions.mix( COVERAGE_RECYCLER_EUK.out.versions)
 
-    /* -- BUSCO QC generation -- */
-    BUSCO( 
-        bins.flatten(), 
-        file(params.busco_db, checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix( BUSCO.out.versions)
-
-    /* -- Combine BUSCO and EukCC quality -- */
-    genomes_list = bins.flatten()
-        .map { file_path -> file_path.name }
-        .collectFile(name: "genomes_list.txt", newLine: true)
-
-    BUSCO_EUKCC_QC( 
-        aggregated_quality.map { _meta, agg_quality_file -> agg_quality_file },
-        BUSCO.out.busco_summary.collect(), 
-        genomes_list
-    )
-    ch_versions = ch_versions.mix( BUSCO_EUKCC_QC.out.versions)
-
-    /* --  BAT taxonomy generation -- */
-    dereplicated_genomes = DREP_DEREPLICATE_MAGS.out.fastas.map { _meta, drep_genomes -> drep_genomes }.flatten()
-    BAT( 
-        dereplicated_genomes, 
-        file(params.cat_db_folder, checkIfExists: true), 
-        file(params.cat_taxonomy_db, checkIfExists: true) 
-    )
-    ch_versions = ch_versions.mix( BAT.out.versions)
-
-    /* --  Create user-friendly taxonomy files and concatenated taxonomy from BAT outputs -- */
-    BAT_TAXONOMY_WRITER( 
-        BAT.out.bat_names.collect() 
-    )
-    ch_versions = ch_versions.mix( BAT_TAXONOMY_WRITER.out.versions)
-
-    /* --  Propagate taxonomy to from cluster representatives to cluster members -- */
-    clustering_csvs = DREP_DEREPLICATE_MAGS.out.summary_tables
-        .map { meta, summary_table -> 
-            def cdb_file = summary_table.find { it.name == "Cdb.csv" }
-            def wdb_file = summary_table.find { it.name == "Wdb.csv" }
-
-            // Check if both files exist
-            if (cdb_file && wdb_file) {
-                [meta, cdb_file, wdb_file]
-            } else {
-                error "Missing required CSV files: Cdb.csv or Wdb.csv not found for sample ${meta.id}"
-            }
+    /*
+    * -- Genome evaluation of per-run dereplicated bins --
+    * eukaryotic_completeness_tool = eukcc: EukCC values from bin refinement are final, nothing is run
+    * eukaryotic_completeness_tool = busco: BUSCO completeness, EukCC contamination is kept
+    */
+    euk_evaluation_input = euk_runs_dereplicated
+        .branch { meta, _fasta ->
+            evaluate: params.eukaryotic_completeness_tool == 'busco' || isNotAssigned(meta.completeness) || isNotAssigned(meta.contamination)
+            done:     true
         }
-    PROPAGATE_TAXONOMY_TO_BINS(
-        clustering_csvs,
-        BAT_TAXONOMY_WRITER.out.all_bin2classification,
-        "euks" // type defines the format of taxonomy file
+
+    EUKARYOTIC_GENOME_EVALUATION(
+        euk_evaluation_input.evaluate,
+        params.busco_db_lineage,
+        params.busco_db,
+        params.busco_clean,
+        params.eukaryotic_completeness_tool,
+        params.eukcc_db
     )
+
+    // genomes without a BUSCO result keep their EukCC values
+    euk_genomes = euk_evaluation_input.evaluate
+        .join(
+            EUKARYOTIC_GENOME_EVALUATION.out.stats
+                .map { meta, completeness, contamination, software -> [ meta, [ completeness, contamination, software ] ] },
+            remainder: true
+        )
+        .map { meta, fasta, values ->
+            def new_meta = values == null
+                ? meta
+                : meta + [ completeness: values[0], contamination: values[1], stats_generation_software: values[2] ]
+            [ new_meta, fasta ]
+        }
+        .mix( euk_evaluation_input.done )
+
+    euk_genomes
+        .map { meta, fasta -> qualityCsvLine(meta, fasta, true) }
+        .collectFile( name: "${params.ena_assembly_study_accession}_eukcc_bins_quality_filtered.csv", newLine: true, sort: true,
+                      seed: 'genome,completeness,contamination,stats_generation_software',
+                      storeDir: "${params.outdir}/${params.subdir_euks}/${params.subdir_stats}" )
+
+    /* --  Taxonomy (CAT_pack) and RNA of MAGs (cluster representatives), lineage propagated to cluster members -- */
+    // coverage of the per-run dereplicated bins, kept in meta.genome_coverage
+    euk_genomes_coverage = euk_genomes
+        .combine( COVERAGE_RECYCLER_EUK.out.mag_coverage.map { _meta, coverage_files -> parseCoverageFiles(coverage_files) } )
+        .map { meta, fasta, coverage -> [ meta + [ genome_coverage: coverage[fasta.name] ], fasta ] }
+
+    GENOME_TAXONOMY_AND_RNA(
+        euk_genomes_coverage,
+        DREP_DEREPLICATE_MAGS.out.fastas,
+        DREP_DEREPLICATE_MAGS.out.summary_tables,
+        'catpack',
+        params.cat_db,
+        null,                   // gtdbtk_db - not used with CAT_pack
+        null,
+        null,
+        params.trna_limit,
+        params.rrna_limit
+    )
+
+    // meta: completeness, contamination, stats_generation_software, genome_coverage, NCBI_lineage (taxids), domain (euk), RNA_presence (MAGs)
+    euk_genomes_annotated = GENOME_TAXONOMY_AND_RNA.out.genomes
+
+    euk_metadata = euk_genomes_annotated
+        .map { meta, fasta -> genomeMetadataLine(meta, fasta) }
+        .collectFile( name: "${params.ena_assembly_study_accession}_euk_genomes_metadata.tsv", newLine: true, sort: true,
+                      seed: genomeMetadataHeader(),
+                      storeDir: "${params.outdir}/${params.subdir_euks}/${params.subdir_stats}" )
+
+    dereplicated_genomes = DREP_DEREPLICATE_MAGS.out.fastas.map { _meta, drep_genomes -> drep_genomes }.flatten()
 
     /* --  Compress MAGs and publish -- */
     COMPRESS_MAGS(
@@ -218,20 +282,42 @@ workflow EUK_MAGS_GENERATION {
     /* --  Collect custom logging -- */
     ch_log = ch_log.mix( EUKCC_MERGE_METABAT.out.progress_log )
     ch_log = ch_log.mix( EUKCC_MERGE_CONCOCT.out.progress_log )
-    ch_log = ch_log.mix( FILTER_QUALITY.out.progress_log )
+    ch_log = ch_log.mix( ch_filter_log )
     ch_log = ch_log.mix( DREP_DEREPLICATE_RUNS.out.progress_log )
     ch_log = ch_log.mix( DREP_DEREPLICATE_MAGS.out.progress_log )
 
     emit:
     mags_fastas               = COMPRESS_MAGS.out.compressed.collect()
     bins_fastas               = COMPRESS_BINS.out.compressed.collect()
-    stats                     = BUSCO_EUKCC_QC.out.eukcc_final_qc
-    coverage                  = COVERAGE_RECYCLER_EUK.out.mag_coverage.map{ _meta, coverage_file -> coverage_file }.collect()
-    taxonomy                  = PROPAGATE_TAXONOMY_TO_BINS.out.ncbi_taxonomy.map { _meta, taxonomy_file -> taxonomy_file }.collect()
+    metadata                  = euk_metadata                               // TSV of meta values of all genomes
+    genomes                   = euk_genomes_annotated                      // channel: [ val(meta), path(fasta) ] per-run dereplicated bins, values in meta
+    mags                      = GENOME_TAXONOMY_AND_RNA.out.representatives // channel: [ val(meta), path(fasta) ] MAGs (dRep representatives), values in meta
     versions                  = ch_versions
     progress_log              = ch_log
     // for multiqc
     samtools_idxstats_metabat = EUKCC_MERGE_METABAT.out.samtools_idxstats
     samtools_idxstats_concoct = EUKCC_MERGE_CONCOCT.out.samtools_idxstats
-    busco_short_summary       = BUSCO.out.busco_summary
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// Read EukCC eukcc.tsv tables (bin, completeness, contamination, ...) into
+// { bin file name: [ completeness, contamination ] }. Bins with NA values are left out.
+//
+def parseEukccTables(tables) {
+    def quality = [:]
+    tables.each { table ->
+        table.readLines().each { line ->
+            def cols = line.split('\t')
+            if ( cols.size() >= 3 && !line.contains('completeness') && !isNotAssigned(cols[1]) && !isNotAssigned(cols[2]) ) {
+                quality[cols[0]] = [ cols[1], cols[2] ]
+            }
+        }
+    }
+    return quality
 }

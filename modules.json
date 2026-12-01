@@ -2,46 +2,106 @@
   "name": "",
   "homePage": "",
   "repos": {
-    "git@github.com:EBI-Metagenomics/nf-modules.git": {
-      "modules": {
-        "ebi-metagenomics": {
-          "binette": {
-            "branch": "main",
-            "git_sha": "7e011c2157bb5885f07a4d0b247d081597864bc6",
-            "installed_by": ["modules"]
-          }
-        }
-      }
-    },
     "https://github.com/nf-core/modules.git": {
       "modules": {
         "nf-core": {
+          "barrnap": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["modules"]
+          },
+          "binette": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["modules"],
+            "patch": "modules/nf-core/binette/binette.diff"
+          },
           "busco/busco": {
             "branch": "master",
-            "git_sha": "41dfa3f7c0ffabb96a6a813fe321c6d1cc5b6e46",
+            "git_sha": "3927a974459b80b8e24d73e00da029e8c7335c4d",
+            "installed_by": ["modules"],
+            "patch": "modules/nf-core/busco/busco/busco-busco.diff"
+          },
+          "bwamem2/index": {
+            "branch": "master",
+            "git_sha": "baaeefb43222b8e9b253330d70d95dce2885b40a",
+            "installed_by": ["modules"]
+          },
+          "catpack/addnames": {
+            "branch": "master",
+            "git_sha": "cfe3c5ccf24f448960eb05699ef1668e13600970",
+            "installed_by": ["fasta_classify_catpack", "modules"]
+          },
+          "catpack/bins": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["fasta_classify_catpack", "modules"]
+          },
+          "catpack/contigs": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["fasta_classify_catpack", "modules"]
+          },
+          "catpack/download": {
+            "branch": "master",
+            "git_sha": "6d46786420b4d7bc88eba026eb389c0c5535d120",
+            "installed_by": ["fasta_classify_catpack"]
+          },
+          "catpack/prepare": {
+            "branch": "master",
+            "git_sha": "6d46786420b4d7bc88eba026eb389c0c5535d120",
+            "installed_by": ["fasta_classify_catpack"]
+          },
+          "catpack/summarise": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["fasta_classify_catpack", "modules"]
+          },
+          "checkm2/databasedownload": {
+            "branch": "master",
+            "git_sha": "6d46786420b4d7bc88eba026eb389c0c5535d120",
+            "installed_by": ["modules"]
+          },
+          "checkm2/predict": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
             "installed_by": ["modules"]
           },
           "concoct/concoct": {
             "branch": "master",
-            "git_sha": "c684a6edba2c8516a0d2cfeafb12489b99d2fffb",
-            "installed_by": ["fasta_binning_concoct"],
+            "git_sha": "76c80b23c084f1ab185e0541b8844455f47e091d",
+            "installed_by": ["fasta_binning_concoct", "modules"],
             "patch": "modules/nf-core/concoct/concoct/concoct-concoct.diff"
+          },
+          "concoct/concoctcoveragetable": {
+            "branch": "master",
+            "git_sha": "76c80b23c084f1ab185e0541b8844455f47e091d",
+            "installed_by": ["fasta_binning_concoct"]
+          },
+          "concoct/cutupfasta": {
+            "branch": "master",
+            "git_sha": "76c80b23c084f1ab185e0541b8844455f47e091d",
+            "installed_by": ["fasta_binning_concoct"]
           },
           "concoct/extractfastabins": {
             "branch": "master",
-            "git_sha": "36aa9d3ce6561d9bd5c240bcf82fe109af543c0d",
+            "git_sha": "76c80b23c084f1ab185e0541b8844455f47e091d",
             "installed_by": ["fasta_binning_concoct"],
             "patch": "modules/nf-core/concoct/extractfastabins/concoct-extractfastabins.diff"
           },
           "concoct/mergecutupclustering": {
             "branch": "master",
-            "git_sha": "36aa9d3ce6561d9bd5c240bcf82fe109af543c0d",
-            "installed_by": ["fasta_binning_concoct"],
-            "patch": "modules/nf-core/concoct/mergecutupclustering/concoct-mergecutupclustering.diff"
+            "git_sha": "76c80b23c084f1ab185e0541b8844455f47e091d",
+            "installed_by": ["fasta_binning_concoct"]
           },
           "custom/dumpsoftwareversions": {
             "branch": "master",
             "git_sha": "fc6caedab1c71113aa440900e5989dd1c03ec58f",
+            "installed_by": ["modules"]
+          },
+          "drep/dereplicate": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
             "installed_by": ["modules"]
           },
           "fastp": {
@@ -55,15 +115,35 @@
             "git_sha": "49b18b1639f4f7104187058866a8fab33332bdfe",
             "installed_by": ["modules"]
           },
+          "gtdbtk/classifywf": {
+            "branch": "master",
+            "git_sha": "ee958e94181fa9a150d567294807b38e08f0fe06",
+            "installed_by": ["modules"]
+          },
+          "gtdbtk/gtdbtoncbimajorityvote": {
+            "branch": "master",
+            "git_sha": "ee958e94181fa9a150d567294807b38e08f0fe06",
+            "installed_by": ["modules"]
+          },
+          "gunc/run": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["modules"]
+          },
+          "gunzip": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["modules"]
+          },
           "maxbin2": {
             "branch": "master",
-            "git_sha": "911696ea0b62df80e900ef244d7867d177971f73",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
             "installed_by": ["modules"],
             "patch": "modules/nf-core/maxbin2/maxbin2.diff"
           },
           "metabat2/metabat2": {
             "branch": "master",
-            "git_sha": "d2e220fdec3aa2f4482c70017df4cdf8a4c94f27",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
             "installed_by": ["modules"],
             "patch": "modules/nf-core/metabat2/metabat2/metabat2-metabat2.diff"
           },
@@ -75,8 +155,33 @@
           },
           "pigz/compress": {
             "branch": "master",
-            "git_sha": "41dfa3f7c0ffabb96a6a813fe321c6d1cc5b6e46",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
             "installed_by": ["modules"]
+          },
+          "trnascanse": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["modules"]
+          },
+          "untar": {
+            "branch": "master",
+            "git_sha": "6d46786420b4d7bc88eba026eb389c0c5535d120",
+            "installed_by": ["fasta_classify_catpack", "modules"]
+          }
+        }
+      },
+      "subworkflows": {
+        "nf-core": {
+          "fasta_binning_concoct": {
+            "branch": "master",
+            "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+            "installed_by": ["subworkflows"]
+          },
+          "fasta_classify_catpack": {
+            "branch": "master",
+            "git_sha": "1e1d30d328949507ee5af79b7ff58b09738b8227",
+            "installed_by": ["subworkflows"],
+            "patch": "subworkflows/nf-core/fasta_classify_catpack/fasta_classify_catpack.diff"
           }
         }
       }
