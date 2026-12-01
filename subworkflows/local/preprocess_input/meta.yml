@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "preprocess_input"
+description: |
+  Prepares assemblies and reads for binning: FastQC of raw reads; '.' -> '_' in contig names
+  and run -> assembly accession in read names (skipped with --skip_preprocessing_input); fastp
+  trimming with optional merging of pairs (--merge_pairs); removal of host reads by bwa-mem2
+  alignment to params.ref_genome (skipped with --skip_decontamination); FastQC of the
+  decontaminated reads.
+keywords:
+  - qc
+  - trimming
+  - decontamination
+  - reads
+  - assembly
+components:
+  - fastqc
+  - fastp
+  - modify_contigs
+  - check_and_modify_reads
+  - decontamination_alignment
+input:
+  - assembly_and_reads:
+      type: file
+      description: |
+        Assembly and raw reads of each run.
+        Structure: [ val(meta), path(assembly), [ path(reads) ] ]
+      pattern: "*.{fasta.gz,fa.gz,fastq.gz}"
+  - ref_genome:
+      type: file
+      description: |
+        Reference genome FASTA used for decontamination. Its bwa-mem2 index files must be in
+        a bwa-mem2/ directory next to it.
+      pattern: "*.{fa,fasta,fna}"
+output:
+  - assembly_and_reads:
+      type: file
+      description: |
+        Preprocessed assembly and trimmed, decontaminated reads, for runs with reads left after QC.
+        Structure: [ val(meta), path(assembly), [ path(reads) ] ]
+      pattern: "*.{fasta.gz,fa.gz,fastq.gz}"
+  - assemblies:
+      type: file
+      description: |
+        Preprocessed assemblies of all runs.
+        Structure: [ val(meta), path(assembly) ]
+      pattern: "*.{fasta.gz,fa.gz}"
+  - fastp_json:
+      type: file
+      description: |
+        fastp reports, for MultiQC.
+        Structure: [ val(meta), path(json) ]
+      pattern: "*.json"
+  - fastqc_raw:
+      type: file
+      description: |
+        FastQC reports of the raw reads, for MultiQC.
+        Structure: [ val(meta), path(zip) ]
+      pattern: "*.zip"
+  - fastqc_decontaminated:
+      type: file
+      description: |
+        FastQC reports of the decontaminated reads, for MultiQC.
+        Structure: [ val(meta), path(zip) ]
+      pattern: "*.zip"
+  - versions:
+      type: file
+      description: versions.yml files of the processes that do not use the versions topic
+      pattern: "versions.yml"
+authors:
+  - "@KateSakharova"

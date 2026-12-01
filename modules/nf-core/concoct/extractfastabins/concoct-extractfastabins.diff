@@ -1,79 +1,54 @@
-Changes in module 'nf-core/concoct/extractfastabins'
+Changes in component 'nf-core/concoct/extractfastabins'
+'modules/nf-core/concoct/extractfastabins/environment.yml' is unchanged
+'modules/nf-core/concoct/extractfastabins/meta.yml' is unchanged
+Changes in 'concoct/extractfastabins/main.nf':
 --- modules/nf-core/concoct/extractfastabins/main.nf
 +++ modules/nf-core/concoct/extractfastabins/main.nf
-@@ -4,24 +4,34 @@
- 
-     conda "bioconda::concoct=1.1.0"
-     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
--        'https://depot.galaxyproject.org/singularity/concoct:1.1.0--py311h245ed52_4':
--        'biocontainers/concoct:1.1.0--py311h245ed52_4' }"
-+        'https://depot.galaxyproject.org/singularity/concoct:1.1.0--py38h7be5676_2':
-+        'quay.io/biocontainers/concoct:1.1.0--py38h7be5676_2' }"
- 
-     input:
+@@ -14,7 +14,7 @@
      tuple val(meta), path(original_fasta), path(csv)
  
      output:
 -    tuple val(meta), path("${prefix}/*.fa.gz"), emit: fasta
--    path "versions.yml"                     , emit: versions
 +    tuple val(meta), path("${meta.id}_concoct_bins"), emit: fasta
-+    path "versions.yml"                             , emit: versions
+     tuple val("${task.process}"), val('concoct'), eval("concoct --version 2>&1 | sed -n 's/concoct //p'"), topic: versions, emit: versions_concoct
  
      when:
-     task.ext.when == null || task.ext.when
-+
-+    errorStrategy {
-+        task.exitStatus {
-+            exitVal ->
-+                // Retry on non-zero exit codes
-+                return exitVal != 0 ? ErrorAction.RETRY : ErrorAction.FINISH
-+        }
-+        maxRetries 3  // Set the maximum number of retries
-+        sleep 10      // Set the delay between retries in seconds
-+    }
- 
-     script:
-     def args   = task.ext.args ?: ''
+@@ -24,7 +24,7 @@
+     def args = task.ext.args ?: ''
      prefix = task.ext.prefix ?: "${meta.id}"
      """
 -    mkdir ${prefix}
 +    mkdir -p ${prefix} ${meta.id}_concoct_bins
  
      extract_fasta_bins.py \\
-         $args \\
-@@ -29,15 +39,28 @@
-         $csv \\
+         ${args} \\
+@@ -32,17 +32,18 @@
+         ${csv} \\
          --output_path ${prefix}
  
 -    ## Add prefix to each file to disambiguate one sample's 1.fa, 2.fa from sample2
--    for i in ${prefix}/*.fa; do
++    ## Rename 1.fa -> <prefix>_concoct_1.fa to disambiguate bins between samples.
++    ## The output folder stays empty if CONCOCT produced no bins.
++    shopt -s nullglob
+     for i in ${prefix}/*.fa; do
 -        mv \${i} \${i/\\///${prefix}_}
 -        gzip \${i/\\///${prefix}_}
--    done
-+    export BINS=\$(ls ${prefix} | wc -l)
-+    if [ \$BINS -eq 0 ]; then
-+        echo "Result folder is empty"
-+    else
-+        ## Add prefix to each file to disambiguate one sample's 1.fa, 2.fa from sample2
-+        ## renames 1.fa to accession_bin.1.fa
-+        for i in ${prefix}/*.fa; do
-+            mv \${i} \${i/\\///${prefix}_bin.}
-+        done
-+
-+        for i in ${prefix}/*.fa; do
-+            original_name=\$(basename \${i})
-+            original_name_without_extension=\${original_name%.*}
-+            name_with_binner=\${original_name_without_extension//bin./concoct_}
-+            new_name="${meta.id}_concoct_bins/\${name_with_binner}.fa"
-+            mv \${i} \${new_name}
-+        done
-+    fi
- 
-     cat <<-END_VERSIONS > versions.yml
-     "${task.process}":
-         concoct: \$(echo \$(concoct --version 2>&1) | sed 's/concoct //g' )
-     END_VERSIONS
++        mv \${i} ${meta.id}_concoct_bins/${prefix}_concoct_\$(basename \${i} .fa).fa
+     done
      """
--}
-+}
+ 
+     stub:
+     prefix = task.ext.prefix ?: "${meta.id}"
+     """
+-    mkdir -p ${prefix}
+-    echo "" | gzip > ${prefix}/${prefix}.fa.gz
++    mkdir -p ${meta.id}_concoct_bins
++    touch ${meta.id}_concoct_bins/${prefix}_concoct_1.fa
+     """
+ }
+
+'modules/nf-core/concoct/extractfastabins/tests/main.nf.test.snap' is unchanged
+'modules/nf-core/concoct/extractfastabins/tests/main.nf.test' is unchanged
+'modules/nf-core/concoct/extractfastabins/.conda-lock/linux_amd64-bd-7d62fa8e6704b1fe_1.txt' is unchanged
+'modules/nf-core/concoct/extractfastabins/.conda-lock/linux_arm64-bd-cf50ef0b976d451c_1.txt' is unchanged
 ************************************************************

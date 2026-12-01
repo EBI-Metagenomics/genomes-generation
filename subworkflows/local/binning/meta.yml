@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "binning"
+description: |
+  Bins assembled contigs with CONCOCT, MetaBAT2 and MaxBin2.
+  Every sample that needs at least one tool is indexed (bwa-mem2) and aligned exactly once
+  by FEATURED_ALIGNMENT, which in the same task also produces the MetaBAT2 depth file and
+  the CONCOCT coverage table and cut-up contigs. The alignment itself is not kept, which
+  keeps memory and disk usage low. CONCOCT runs through a patched
+  nf-core/fasta_binning_concoct that takes these pre-computed inputs.
+  Results given in the samplesheet are reused: each tool (and the depth file) only runs
+  for samples that do not have its result yet, and the outputs combine both. MaxBin2 is
+  skipped when params.skip_prok is true.
+  All processes report their versions on the `versions` topic.
+keywords:
+  - binning
+  - metagenomics
+  - contigs
+  - concoct
+  - metabat2
+  - maxbin2
+  - bwa-mem2
+  - MAGs
+components:
+  - gunzip
+  - bwamem2/index
+  - metabat2/metabat2
+  - maxbin2
+  - fasta_binning_concoct
+  - featured_alignment
+  - convert_depths
+input:
+  - assembly_and_reads:
+      type: file
+      description: |
+        Samples to bin.
+        Structure: [ val(meta), path(assembly), [ path(reads) ] ]
+        e.g. [ [ id:'ERZ123' ], ERZ123.fasta.gz, [ reads_1.fastq.gz, reads_2.fastq.gz ] ]
+      pattern: "*.{fa.gz,fasta.gz,fna.gz}"
+      ontologies:
+        - edam: "http://edamontology.org/format_1929" # FASTA
+  - existing_concoct:
+      type: directory
+      description: |
+        CONCOCT bins given in the samplesheet; CONCOCT is not run for these samples.
+        null entries and samples not in assembly_and_reads are ignored.
+        Structure: [ val(meta), path(bins_dir) ]
+  - existing_metabat:
+      type: directory
+      description: |
+        MetaBAT2 bins given in the samplesheet, as existing_concoct.
+        Structure: [ val(meta), path(bins_dir) ]
+  - existing_maxbin:
+      type: directory
+      description: |
+        MaxBin2 bins given in the samplesheet, as existing_concoct.
+        Structure: [ val(meta), path(bins_dir) ]
+  - existing_depth:
+      type: file
+      description: |
+        Contig depth files given in the samplesheet, as existing_concoct.
+        Structure: [ val(meta), path(depth) ]
+output:
+  - concoct_bins:
+      type: directory
+      description: |
+        CONCOCT bins of every sample: from the samplesheet or computed (<id>_concoct_bins,
+        bins named <id>_concoct_<cluster>.fa). Can be empty.
+        Structure: [ val(meta), path(bins_dir) ]
+  - metabat_bins:
+      type: directory
+      description: |
+        MetaBAT2 bins of every sample, from the samplesheet or computed. Can be empty.
+        Structure: [ val(meta), path(bins_dir) ]
+  - maxbin_bins:
+      type: directory
+      description: |
+        MaxBin2 bins of every sample, from the samplesheet or computed. Can be empty.
+        MaxBin2 does not run when params.skip_prok is true.
+        Structure: [ val(meta), path(bins_dir) ]
+  - jgi_depth:
+      type: file
+      description: |
+        Contig depth file (jgi_summarize_bam_contig_depths, bgzipped) of every sample, from
+        the samplesheet or computed. One per sample.
+        Structure: [ val(meta), path(depth) ]
+      pattern: "*.txt.gz"
+authors:
+  - "@KateSakharova"

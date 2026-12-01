@@ -1,53 +1,35 @@
-Changes in module 'nf-core/concoct/concoct'
+Changes in component 'nf-core/concoct/concoct'
+'modules/nf-core/concoct/concoct/environment.yml' is unchanged
+'modules/nf-core/concoct/concoct/meta.yml' is unchanged
+Changes in 'concoct/concoct/main.nf':
 --- modules/nf-core/concoct/concoct/main.nf
 +++ modules/nf-core/concoct/concoct/main.nf
-@@ -1,24 +1,24 @@
- 
- process CONCOCT_CONCOCT {
-     tag "$meta.id"
--    label 'process_high'
-+    label 'process_low'
- 
-     conda "bioconda::concoct=1.1.0"
-     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
--        'https://depot.galaxyproject.org/singularity/concoct:1.1.0--py311h245ed52_4':
--        'biocontainers/concoct:1.1.0--py311h245ed52_4' }"
-+        'https://depot.galaxyproject.org/singularity/concoct:1.1.0--py38h7be5676_2':
-+        'biocontainers/concoct:1.1.0--py38h7be5676_2' }"
- 
-     input:
+@@ -14,12 +14,12 @@
      tuple val(meta), path(coverage_file), path(fasta)
  
      output:
--    tuple val(meta), path("*_args.txt")                         , emit: args_txt
--    tuple val(meta), path("*_clustering_gt1000.csv")            , emit: clustering_csv
--    tuple val(meta), path("*_log.txt")                          , emit: log_txt
--    tuple val(meta), path("*_original_data_gt1000.csv")         , emit: original_data_csv
--    tuple val(meta), path("*_PCA_components_data_gt1000.csv")   , emit: pca_components_csv
--    tuple val(meta), path("*_PCA_transformed_data_gt1000.csv")  , emit: pca_transformed_csv
--    path "versions.yml"                                         , emit: versions
-+    tuple val(meta), path("*_args.txt")                     , optional: true,     emit: args_txt
-+    tuple val(meta), path("*_clustering_gt*.csv"),                                emit: clustering_csv
-+    tuple val(meta), path("*_log.txt")                      , optional: true,     emit: log_txt
-+    tuple val(meta), path("*_original_data_gt*.csv")        , optional: true,     emit: original_data_csv
-+    tuple val(meta), path("*_PCA_components_data_gt*.csv")  , optional: true,     emit: pca_components_csv
-+    tuple val(meta), path("*_PCA_transformed_data_gt*.csv") , optional: true,     emit: pca_transformed_csv
-+    path "versions.yml",                                                          emit: versions
+-    tuple val(meta), path("*_args.txt"), emit: args_txt
+-    tuple val(meta), path("*_clustering_gt1000.csv"), emit: clustering_csv
+-    tuple val(meta), path("*_log.txt"), emit: log_txt
+-    tuple val(meta), path("*_original_data_gt1000.csv"), emit: original_data_csv
+-    tuple val(meta), path("*_PCA_components_data_gt1000.csv"), emit: pca_components_csv
+-    tuple val(meta), path("*_PCA_transformed_data_gt1000.csv"), emit: pca_transformed_csv
++    tuple val(meta), path("*_args.txt")                    , optional: true, emit: args_txt
++    tuple val(meta), path("*_clustering_gt*.csv")                           , emit: clustering_csv
++    tuple val(meta), path("*_log.txt")                     , optional: true, emit: log_txt
++    tuple val(meta), path("*_original_data_gt*.csv")       , optional: true, emit: original_data_csv
++    tuple val(meta), path("*_PCA_components_data_gt*.csv") , optional: true, emit: pca_components_csv
++    tuple val(meta), path("*_PCA_transformed_data_gt*.csv"), optional: true, emit: pca_transformed_csv
+     tuple val("${task.process}"), val('concoct'), eval('concoct --version | cut -d " " -f2'), emit: versions_concoct, topic: versions
  
      when:
-     task.ext.when == null || task.ext.when
-@@ -27,16 +27,39 @@
-     def args       = task.ext.args ?: ''
-     def prefix     = task.ext.prefix ?: "${meta.id}"
+@@ -29,13 +29,27 @@
+     def args = task.ext.args ?: ''
+     def prefix = task.ext.prefix ?: "${meta.id}"
      """
-+    cat <<-END_VERSIONS > versions.yml
-+    "${task.process}":
-+        concoct: \$(echo \$(concoct --version 2>&1) | sed 's/concoct //g' )
-+    END_VERSIONS
-+
 +    set +e
      concoct \\
-         $args \\
+         ${args} \\
          --threads ${task.cpus} \\
          --coverage_file ${coverage_file} \\
          --composition_file ${fasta} \\
@@ -55,30 +37,23 @@ Changes in module 'nf-core/concoct/concoct'
 +    CONCOCT_EXITCODE="\$?"
 +    set -e
  
--    cat <<-END_VERSIONS > versions.yml
--    "${task.process}":
--        concoct: \$(echo \$(concoct --version 2>&1) | sed 's/concoct //g' )
--    END_VERSIONS
-+    echo "Exit code \$CONCOCT_EXITCODE"
-+    if [ "\$CONCOCT_EXITCODE" == "255" ]; then
-+        echo "CONCOCT exit code \$CONCOCT_EXITCODE"
-+        if [ ! -e "${prefix}_log.txt" ]; then
-+            echo "concoct logfile does not exist. Exit"
-+            echo "Error" >&2
-+            exit \$CONCOCT_EXITCODE
++    # CONCOCT exits with 255 when no contig passes the length threshold.
++    # Treat that as "no bins" (empty clustering) instead of a failure.
++    if [ "\$CONCOCT_EXITCODE" -ne 0 ]; then
++        if [ "\$CONCOCT_EXITCODE" -eq 255 ] && grep -qs "Not enough contigs pass the threshold filter." "${prefix}_log.txt"; then
++            echo "CONCOCT: not enough contigs pass the threshold filter - producing empty clustering"
++            touch ${prefix}_clustering_gt.csv
 +        else
-+            echo "concoct logfile exists -> checking for unbinning issue"
-+            if grep -q "Not enough contigs pass the threshold filter." "${prefix}_log.txt"; then
-+                echo "Not enough contigs pass the threshold filter"
-+                touch ${prefix}_clustering_gt.csv
-+                exit 0
-+            else
-+                echo "Unknown problem. Exit"
-+                exit \$CONCOCT_EXITCODE
-+            fi
++            echo "CONCOCT failed with exit code \$CONCOCT_EXITCODE" >&2
++            exit \$CONCOCT_EXITCODE
 +        fi
 +    fi
      """
- }
+ 
+     stub:
 
+'modules/nf-core/concoct/concoct/tests/main.nf.test.snap' is unchanged
+'modules/nf-core/concoct/concoct/tests/main.nf.test' is unchanged
+'modules/nf-core/concoct/concoct/.conda-lock/linux_amd64-bd-7d62fa8e6704b1fe_1.txt' is unchanged
+'modules/nf-core/concoct/concoct/.conda-lock/linux_arm64-bd-cf50ef0b976d451c_1.txt' is unchanged
 ************************************************************

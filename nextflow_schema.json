@@ -146,6 +146,12 @@
           "default": false,
           "description": "Use test server for upload, not live mode"
         },
+        "webincli_mode": {
+          "type": "string",
+          "description": "ena-webin-cli mode: `submit` uploads the genomes, `validate` only validates them (no ENA accessions). Credentials are taken from the Nextflow secrets ENA_WEBIN and ENA_WEBIN_PASSWORD.",
+          "enum": ["submit", "validate"],
+          "default": "submit"
+        },
         "upload_tpa": {
           "type": "boolean",
           "default": true,
@@ -234,19 +240,9 @@
           "description": "RNG seed for MetaBAT2",
           "help_text": "MetaBAT2 is run by default with a fixed seed within this pipeline, thus producing reproducible results. You can set it also to any other positive integer to ensure reproducibility. Set the parameter to 0 to use a random seed."
         },
-        "cat_db_folder": {
+        "cat_db": {
           "type": "string",
-          "description": "CAT diamond reference DB folder path",
-          "format": "directory-path"
-        },
-        "cat_diamond_db": {
-          "type": "string",
-          "description": "CAT diamond reference DB file",
-          "format": "file-path"
-        },
-        "cat_taxonomy_db": {
-          "type": "string",
-          "description": "CAT taxonomy reference DB folder path",
+          "description": "CAT_pack database directory containing db/ (DIAMOND database) and tax/ (taxonomy) subdirectories. Used for bin decontamination and eukaryotic taxonomy.",
           "format": "directory-path"
         },
         "gunc_db": {
@@ -261,15 +257,30 @@
           "format": "file-path",
           "pattern": "^\\S+\\.dmnd$"
         },
-        "rfam_rrna_models": {
-          "type": "string",
-          "description": "RFam RNA models",
-          "format": "directory-path"
-        },
         "gtdbtk_db": {
           "type": "string",
           "description": "GTDBTk reference database",
           "format": "directory-path"
+        },
+        "gtdbtk_ar53_metadata": {
+          "type": "string",
+          "description": "GTDB archaeal metadata table (ar53_metadata_r*.tsv or .tsv.gz) for the GTDB -> NCBI taxonomy conversion. Default: the file in --gtdbtk_db.",
+          "format": "path"
+        },
+        "gtdbtk_bac120_metadata": {
+          "type": "string",
+          "description": "GTDB bacterial metadata table (bac120_metadata_r*.tsv or .tsv.gz) for the GTDB -> NCBI taxonomy conversion. Default: the file in --gtdbtk_db.",
+          "format": "path"
+        },
+        "trna_limit": {
+          "type": "integer",
+          "description": "Minimum number of distinct tRNAs (tRNAscan-SE) for RNA_presence of MAGs.",
+          "default": 18
+        },
+        "rrna_limit": {
+          "type": "number",
+          "description": "Minimum percentage of rRNA gene length (barrnap) for a gene to count as present. 16S, 23S and 5S (prokaryotes) or 18S, 28S, 5.8S and 5S (eukaryotes) are required for RNA_presence of MAGs.",
+          "default": 80
         }
       }
     },
@@ -292,6 +303,31 @@
           "type": "string",
           "description": "Filepath for the BUSCO dataset downloads",
           "format": "directory-path"
+        },
+        "checkm2_db_download_id": {
+          "type": "integer",
+          "description": "Zenodo record ID of the CheckM2 database, downloaded only when `--checkm2_db` is not set.",
+          "default": 14897628
+        },
+        "eukaryotic_completeness_tool": {
+          "type": "string",
+          "description": "Tool used for the completeness of eukaryotic bins: `eukcc` (from bin refinement) or `busco` (run on per-run dereplicated bins). Contamination is always from EukCC.",
+          "enum": [
+            "eukcc",
+            "busco"
+          ],
+          "default": "eukcc"
+        },
+        "busco_db_lineage": {
+          "type": "string",
+          "description": "BUSCO lineage (`*_odb10`/`*_odb12`) or `auto`, `auto_prok`, `auto_euk`. Used only with `--eukaryotic_completeness_tool busco`.",
+          "pattern": "(.*_odb(10|12))|auto(_prok|_euk)?$",
+          "default": "auto_euk"
+        },
+        "busco_clean": {
+          "type": "boolean",
+          "description": "Remove BUSCO intermediate files after each run. Used only with `--eukaryotic_completeness_tool busco`.",
+          "default": true
         }
       }
     },
@@ -342,6 +378,18 @@
           "description": "Boolean whether to validate parameters against the schema at runtime",
           "default": true,
           "fa_icon": "fas fa-check-square",
+          "hidden": true
+        },
+        "singularity_cachedir": {
+          "type": "string",
+          "description": "Directory where Singularity images are cached.",
+          "fa_icon": "fas fa-folder-open",
+          "hidden": true
+        },
+        "trace_report_suffix": {
+          "type": "string",
+          "description": "Suffix to add to the trace report filename. Default is the date and time in the format yyyy-MM-dd_HH-mm-ss.",
+          "fa_icon": "far fa-calendar",
           "hidden": true
         },
         "validationShowHiddenParams": {

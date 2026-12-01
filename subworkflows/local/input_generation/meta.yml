@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "input_generation"
+description: |
+  Reads the samplesheet (params.samplesheet) or generates it from the ENA assembly and raw reads
+  studies (params.ena_assembly_study_accession, params.ena_raw_reads_study_accession), downloads
+  assemblies and reads from FIRE with --download_data, and splits out existing results given in the
+  samplesheet (CONCOCT, MetaBAT2, MaxBin2 bins and depth files). The assembly software table is
+  params.assembly_software_file or built from the samplesheet `assembler` column, and is copied to
+  <outdir>/input/. meta.single_end is set for runs without fastq_2.
+keywords:
+  - samplesheet
+  - input
+  - ena
+  - download
+components:
+  - generate_input_samplesheet
+  - download_from_fire
+input: []
+output:
+  - assembly_and_reads:
+      type: file
+      description: |
+        Assembly and reads of each run.
+        Structure: [ val(meta), path(assembly), [ path(reads) ] ]
+      pattern: "*.{fasta.gz,fa.gz,fastq.gz,fq.gz}"
+  - concoct_bins:
+      type: directory
+      description: |
+        CONCOCT bins given in the samplesheet, null for runs without them.
+        Structure: [ val(meta), path(bins_dir) ]
+  - metabat_bins:
+      type: directory
+      description: |
+        MetaBAT2 bins given in the samplesheet, null for runs without them.
+        Structure: [ val(meta), path(bins_dir) ]
+  - maxbin_bins:
+      type: directory
+      description: |
+        MaxBin2 bins given in the samplesheet, null for runs without them.
+        Structure: [ val(meta), path(bins_dir) ]
+  - jgi_depth:
+      type: file
+      description: |
+        Contig depth files given in the samplesheet, null for runs without them.
+        Structure: [ val(meta), path(depth) ]
+  - assembly_software:
+      type: file
+      description: Run accession and assembler, tab separated, no header.
+      pattern: "*.tsv"
+  - versions:
+      type: file
+      description: versions.yml files of the processes that do not use the versions topic
+      pattern: "versions.yml"
+authors:
+  - "@KateSakharova"

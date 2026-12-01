@@ -1,23 +1,29 @@
+// Copyright (c) the nf-core community under an open-source MIT license.
+// See https://github.com/nf-core/modules for full license, file patching instructions and upstream contributing.
+
 process MAXBIN2 {
-    tag "$meta.id $contigs"
+    tag "$meta.id"
     label 'process_medium'
 
-    conda "bioconda::maxbin2=2.2.7"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'quay.io/biocontainers/maxbin2:2.2.7--hdbdd923_5' :
-        'biocontainers/maxbin2:2.2.7--he1b5a44_2' }"
+    conda "${moduleDir}/environment.yml"
+    container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/maxbin2:2.2.7--he1b5a44_2' :
+        'quay.io/biocontainers/maxbin2:2.2.7--he1b5a44_2' }"
 
     input:
     tuple val(meta), path(contigs), path(reads), path(abund)
 
     output:
-    tuple val(meta), path("maxbin_output"), emit: fastas_dir
-    tuple val(meta), path("*.summary")    , emit: summary, optional: true
+    tuple val(meta), path("*.fasta.gz")   , emit: binned_fastas
+    tuple val(meta), path("*.summary")    , emit: summary
+    tuple val(meta), path("*.abundance")  , emit: abundance   , optional: true
     tuple val(meta), path("*.log.gz")     , emit: log
-    tuple val(meta), path("*.marker.gz")  , emit: marker_counts, optional: true
-    tuple val(meta), path("*.noclass.gz") , emit: unbinned_fasta, optional: true
-    tuple val(meta), path("*.tooshort.gz"), emit: tooshort_fasta, optional: true
-    path "versions.yml"                   , emit: versions
+    tuple val(meta), path("*.marker.gz")  , emit: marker_counts
+    tuple val(meta), path("*.noclass.gz") , emit: unbinned_fasta
+    tuple val(meta), path("*.tooshort.gz"), emit: tooshort_fasta
+    tuple val(meta), path("*_bin.tar.gz") , emit: marker_bins , optional: true
+    tuple val(meta), path("*_gene.tar.gz"), emit: marker_genes, optional: true
+    tuple val("${task.process}"), val('maxbin2'), eval('run_MaxBin.pl -v | sed "1!d;s/MaxBin //"'), topic: versions, emit: versions_maxbin2
 
     when:
     task.ext.when == null || task.ext.when
@@ -25,74 +31,40 @@ process MAXBIN2 {
     script:
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
-    def associate_files = reads ? "-reads $reads" : "-abund $abund"
+    if (reads && abund) { error("ERROR: MaxBin2 can only accept one of `reads` or `abund`, no both. Check input.") }
+    def associate_files = ""
+    if (reads)  {
+        associate_files = "-reads $reads"
+    } else if (abund instanceof List) {
+        associate_files = (1..abund.size()).collect { n ->
+            def arg_n = n == 1 ? "" : "${n}"
+            return "-abund${arg_n} ${abund[n - 1]}"
+        }.join(" ")
+    } else {
+        associate_files = "-abund $abund"
+    }
     """
-
-    mkdir -p maxbin_output
-
-    cat <<-END_VERSIONS > versions.yml
-    "${task.process}":
-        maxbin2: \$( run_MaxBin.pl -v | head -n 1 | sed 's/MaxBin //' )
-    END_VERSIONS
-
-    set +e
+    mkdir input/ && mv $contigs input/
     run_MaxBin.pl \\
-        -contig $contigs \\
+        -contig input/$contigs \\
         $associate_files \\
         -thread $task.cpus \\
         $args \\
         -out $prefix
 
-    MAXBIN_EXITCODE="\$?"
-    set -e
+    gzip *.fasta *.noclass *.tooshort *log *.marker
+    """
 
-    echo "Exit code \$MAXBIN_EXITCODE"
-    if [ "\$MAXBIN_EXITCODE" == "255" ]; then
-        echo "Maxbin2 exit code \$MAXBIN_EXITCODE"
-        if [ ! -e "${prefix}.log" ]; then
-            echo "maxbin.log does not exist."
-            if [ ! -e "${prefix}.tooshort" ]; then
-                echo "Unknown error" >&2
-                exit \$MAXBIN_EXITCODE
-            else
-                echo "Checking for all contigs were moved to .tooshort file"
-                export INITIAL_NUMBER=\$(zgrep -c '>' $contigs)
-                export TOO_SHORT_NUMBER=\$(grep -c '>' ${prefix}.tooshort)
-                if [[ \$INITIAL_NUMBER -eq \$TOO_SHORT_NUMBER ]]; then
-                    echo "All contigs are short"
-                    gzip *log
-                    exit 0
-                else
-                    echo "Not all contigs are short. Exit with unknown error"
-                    exit \$MAXBIN_EXITCODE
-                fi
-            fi
-        else
-            echo "maxbin.log exists -> checking for not enough marker genes error"
-            if grep -q "Marker gene search reveals that the dataset cannot be binned (the medium of marker gene number <= 1). Program stop." "${prefix}.log"; then
-                echo "Not enough marker genes"
-                gzip *log
-                exit 0
-            else
-                echo "Unknown problem. Exit"
-                exit \$MAXBIN_EXITCODE
-            fi
-        fi
-    fi
-
-    echo "Collect folder"
-    mv $prefix*.fasta maxbin_output/  || true
-    if [ -z "\$(ls -A maxbin_output)" ]; then
-        echo "Folder is empty"
-    else
-        for i in maxbin_output/*; do
-            number=\$(echo "\$i" | cut -d '.' -f 2 | sed 's/^0*//')
-            new_name="maxbin_output/${meta.id}_maxbin2_\${number}.fa"
-            echo "\${i} to \${new_name}"
-            mv \${i} \${new_name}
-        done
-    fi
-    echo "Compress files"
-    gzip *.noclass *.tooshort *log *.marker || true
+    stub:
+    def prefix = task.ext.prefix ?: "${meta.id}"
+    if (reads && abund) { error("ERROR: MaxBin2 can only accept one of `reads` or `abund`, no both. Check input.") }
+    """
+    echo "" | gzip > ${prefix}.log.gz
+    echo "" | gzip > ${prefix}.marker.gz
+    echo "" | gzip > ${prefix}.marker_of_each_bin.gz
+    echo "" | gzip > ${prefix}.noclass.gz
+    touch ${prefix}.summary
+    echo "" | gzip > ${prefix}.tooshort.gz
+    echo "" | gzip > ${prefix}.001.fasta.gz
     """
 }

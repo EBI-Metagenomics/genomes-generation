@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "clean_and_filter_bins"
+description: |
+  Removes contaminating contigs from prokaryotic bins and drops chimeric bins.
+  Each bin is processed separately. Gzipped bins are decompressed first, then
+  CAT_pack classifies its contigs (contigs -> add_names --only_official -> summarise),
+  DETECT_CONTAMINATION removes contigs assigned to a minority taxon at the top rank
+  (superkingdom/domain) or phylum level, and GUNC is run on the cleaned bin.
+  Bins that GUNC still flags as chimeric (clade_separation_score > 0.45,
+  contamination_portion > 0.05 and reference_representation_score > 0.5) are removed.
+  Uses params.cat_db (CAT_pack database directory with db/ and tax/) and params.gunc_db.
+  All processes report their versions on the `versions` topic.
+keywords:
+  - binning
+  - decontamination
+  - chimera
+  - cat
+  - gunc
+  - metagenomics
+  - MAGs
+components:
+  - gunzip
+  - catpack/contigs
+  - catpack/addnames
+  - catpack/summarise
+  - gunc/run
+  - detect_contamination
+input:
+  - ch_bins:
+      type: file
+      description: |
+        Bins of each sample, e.g. refined bins from Binette. Can be gzipped.
+        Structure: [ val(meta), [ path(bin) ] ]
+        e.g. [ [ id:'ERZ123' ], [ ERZ123_bin1.fa.gz, ERZ123_bin2.fa.gz ] ]
+      pattern: "*.{fa,fasta,fna,fa.gz,fasta.gz,fna.gz}"
+      ontologies:
+        - edam: "http://edamontology.org/format_1929" # FASTA
+output:
+  - bins:
+      type: file
+      description: |
+        Cleaned, uncompressed bins that passed GUNC, one per item.
+        Named <bin>.fa, where <bin> is the input name without .fa/.fasta/.fna(.gz).
+        meta.id is the bin name and meta.sample_id the sample it came from.
+        Structure: [ val(meta), path(bin) ]
+      pattern: "*.fa"
+      ontologies:
+        - edam: "http://edamontology.org/format_1929" # FASTA
+  - contamination_stats:
+      type: file
+      description: |
+        Per bin: contigs removed as contamination (one per line, can be empty) and the
+        main lineage and contamination percentage at the top rank and phylum.
+        meta.id is the bin name and meta.sample_id the sample it came from.
+        Structure: [ val(meta), path(contamination_contigs.txt), path(cont-stats.tsv) ]
+      pattern: "*.{contamination_contigs.txt,cont-stats.tsv}"
+  - gunc_report:
+      type: file
+      description: |
+        Names of bins GUNC flagged as chimeric, one per line (empty if none). Also written
+        to <outdir>/<subdir_proks>/<subdir_stats>/.
+        Structure: [ path(report) ]
+      pattern: "*_gunc_contamination_report.txt"
+authors:
+  - "@KateSakharova"

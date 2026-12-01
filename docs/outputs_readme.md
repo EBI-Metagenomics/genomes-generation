@@ -130,27 +130,27 @@ prokaryotes
 ```
 └── upload
     ├── bins
+    │   ├── ena_accessions.tsv              # alias and ENA accession of submitted genomes
     │   ├── ena_submission_summary.txt
-    │   ├── genome_uploader
-    │   │   ├── ENA_backup.json
-    │   │   ├── final_table_for_uploader.tsv
-    │   │   ├── genome_samples.xml
-    │   │   ├── manifests
-    │   │   │   └── <bin>.manifest
-    │   │   └── registered_bins.tsv
-    │   └── webin_cli
-    │       └── *_webin-cli.report
+    │   ├── final_table_for_uploader.tsv    # genome_uploader table, built from the pipeline values (meta)
+    │   ├── unclassified_genomes.txt        # genomes without taxonomy, not uploaded
+    │   └── genome_uploader
+    │       ├── ENA_backup.json
+    │       ├── genome_samples.xml
+    │       ├── manifests
+    │       │   └── <bin>.manifest
+    │       └── registered_bins.tsv
     └── mags
+        ├── ena_accessions.tsv              # alias and ENA accession of submitted genomes
         ├── ena_submission_summary.txt
-        ├── genome_uploader
-        │   ├── ENA_backup.json
-        │   ├── final_table_for_uploader.tsv
-        │   ├── genome_samples.xml
-        │   ├── manifests
-        │   │   └── <mag>.manifest
-        │   └── registered_MAGs.tsv
-        └── webin_cli
-            └── *_webin-cli.report
+        ├── final_table_for_uploader.tsv    # genome_uploader table, built from the pipeline values (meta)
+        ├── unclassified_genomes.txt        # genomes without taxonomy, not uploaded
+        └── genome_uploader
+            ├── ENA_backup.json
+            ├── genome_samples.xml
+            ├── manifests
+            │   └── <mag>.manifest
+            └── registered_MAGs.tsv
 ```
 
 ### pipeline_info

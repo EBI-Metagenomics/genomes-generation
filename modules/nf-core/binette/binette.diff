@@ -1,0 +1,55 @@
+Changes in component 'nf-core/binette'
+'modules/nf-core/binette/environment.yml' is unchanged
+'modules/nf-core/binette/meta.yml' is unchanged
+Changes in 'binette/main.nf':
+--- modules/nf-core/binette/main.nf
++++ modules/nf-core/binette/main.nf
+@@ -16,9 +16,9 @@
+ 
+     output:
+     tuple val(meta), path("final_bins/*.fa.gz")              , emit: final_bins, optional: true
+-    tuple val(meta), path("*.final_contig_to_bin.tsv")       , emit: contig2bin
+-    tuple val(meta), path("input_bins_quality_reports/*.tsv"), emit: input_bins_quality_reports
+-    tuple val(meta), path("*.final_bins_quality_reports.tsv"), emit: final_bins_quality_report
++    tuple val(meta), path("*.final_contig_to_bin.tsv")       , emit: contig2bin                , optional: true
++    tuple val(meta), path("input_bins_quality_reports/*.tsv"), emit: input_bins_quality_reports, optional: true
++    tuple val(meta), path("*.final_bins_quality_reports.tsv"), emit: final_bins_quality_report , optional: true
+     tuple val("${task.process}"), val('binette'), eval("binette --version | sed 's/Binette //'"), topic: versions, emit: versions_binette
+ 
+     when:
+@@ -35,6 +35,7 @@
+     def input = contig2bin ? "--contig2bin_tables ${contig2bin}" : "--bin-dirs ${bindirs}"
+     def proteins_input = proteins ? "--proteins ${proteins}" : ""
+     """
++    set +e
+     binette \\
+         ${input} \\
+         --contigs ${contigs} \\
+@@ -43,7 +44,20 @@
+         --threads ${task.cpus} \\
+         --prefix ${prefix} \\
+         --outdir . \\
+-        ${args}
++        ${args} 2> binette_stderr.log
++    BINETTE_EXIT_CODE=\$?
++    set -e
++    cat binette_stderr.log >&2
++
++    # Binette crashes when DIAMOND finds no hits (e.g. very small or empty bins):
++    # treat that as "no refined bins" instead of failing the pipeline.
++    if [ \$BINETTE_EXIT_CODE -ne 0 ]; then
++        if grep -q "ValueError: Columns must be same length as key" binette_stderr.log; then
++            echo "Binette: empty DIAMOND output, no bins could be refined"
++            exit 0
++        fi
++        exit \$BINETTE_EXIT_CODE
++    fi
+ 
+     if [ -d final_bins ]; then
+         find final_bins/ -maxdepth 1 -name "*.fa" -type f -exec gzip {} \\;
+
+'modules/nf-core/binette/tests/main.nf.test.snap' is unchanged
+'modules/nf-core/binette/tests/nextflow.config' is unchanged
+'modules/nf-core/binette/tests/main.nf.test' is unchanged
+'modules/nf-core/binette/.conda-lock/linux_amd64-bd-3dad8d26ac1fc14c_1.txt' is unchanged
+************************************************************

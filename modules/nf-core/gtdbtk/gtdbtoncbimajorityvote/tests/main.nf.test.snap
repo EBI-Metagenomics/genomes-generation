@@ -1,0 +1,72 @@
+{
+    "E. coli - genome fasta": {
+        "content": [
+            {
+                "tsv": [
+                    [
+                        {
+                            "assembler": "SPADES",
+                            "id": "test",
+                            "single_end": false
+                        },
+                        "test.ncbi.tsv:md5,5ed0f56090c48ce42b24149718444676"
+                    ]
+                ],
+                "versions_gtdbtk": [
+                    [
+                        "GTDBTK_GTDBTONCBIMAJORITYVOTE",
+                        "gtdbtk",
+                        "2.7.2"
+                    ]
+                ],
+                "versions_gtdbtoncbimajorityvote": [
+                    [
+                        "GTDBTK_GTDBTONCBIMAJORITYVOTE",
+                        "gtdb_to_ncbi_majority_vote.py",
+                        "0.2.1"
+                    ]
+                ]
+            }
+        ],
+        "timestamp": "2026-11-20T17:50:36.042397764",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.0"
+        }
+    },
+    "E. coli - genome fasta - stub": {
+        "content": [
+            {
+                "tsv": [
+                    [
+                        {
+                            "assembler": "SPADES",
+                            "id": "test",
+                            "single_end": false
+                        },
+                        "gtdbtk.test.ncbi.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "versions_gtdbtk": [
+                    [
+                        "GTDBTK_GTDBTONCBIMAJORITYVOTE",
+                        "gtdbtk",
+                        "2.7.2"
+                    ]
+                ],
+                "versions_gtdbtoncbimajorityvote": [
+                    [
+                        "GTDBTK_GTDBTONCBIMAJORITYVOTE",
+                        "gtdb_to_ncbi_majority_vote.py",
+                        "0.2.1"
+                    ]
+                ]
+            }
+        ],
+        "timestamp": "2026-11-20T17:50:41.424365512",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.0"
+        }
+    }
+}
