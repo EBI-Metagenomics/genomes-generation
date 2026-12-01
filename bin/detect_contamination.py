@@ -20,9 +20,10 @@ def get_contamination(cat_file, tax):
                 if cols[0] == tax:
                     length = int(cols[-1])
                     taxon = cols[1]
-                    if taxon != "not classified" and taxon != "NA" and main_tax == "Not classified":
+                    unassigned = taxon in ("not classified", "NA", "no support")
+                    if not unassigned and main_tax == "Not classified":
                         main_tax = taxon
-                    elif taxon != "not classified" and taxon != "NA":
+                    elif not unassigned:
                         cont_tax.append(taxon)
                         total_cont += length
     cont = float(total_cont)/total_bp*100
@@ -30,18 +31,29 @@ def get_contamination(cat_file, tax):
 
 
 def get_contigs(contig_stats, taxa):
+    """
+    Parse CAT >= 5 contig2classification.official_names.txt.
+    Rank columns are located from the header (same as CAT summarise does);
+    classified contigs are flagged "taxid assigned" or "taxid assigned (1/2)",
+    and rank values look like "Bacteria: 1.00" or "Bacteria*: 1.00".
+    """
     excl_contigs = set()
+    superkingdom_idx = None
     with open(contig_stats, "r") as f:
         for line in f:
-            if line[0] != "#":
-                line = line.rstrip()
-                cols = line.split("\t")
-                if cols[1] == "classified":
-                    contig = cols[0]
-                    kingdom = cols[6].split(":")[0]
-                    phylum = cols[7].split(":")[0]
-                    if kingdom in taxa or phylum in taxa:
-                        excl_contigs.add(contig)
+            cols = line.rstrip("\n").split("\t")
+            if line.startswith("#"):
+                superkingdom_idx = cols.index("superkingdom")
+                continue
+            if superkingdom_idx is None:
+                sys.exit(f"No header with 'superkingdom' column found in {contig_stats}")
+            if cols[1].startswith("taxid assigned") and len(cols) > superkingdom_idx + 1:
+                kingdom, phylum = (
+                    c.rsplit(": ", 1)[0].rstrip("*")
+                    for c in cols[superkingdom_idx:superkingdom_idx + 2]
+                )
+                if kingdom in taxa or phylum in taxa:
+                    excl_contigs.add(cols[0])
     return excl_contigs
 
 if __name__ == "__main__":
