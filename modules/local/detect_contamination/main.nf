@@ -12,7 +12,7 @@ process DETECT_CONTAMINATION {
 
     output:
     tuple val(meta), path("${bin.baseName}_clean.fa")                                                      , emit: cleaned_fasta
-    tuple val(meta), path("${meta.id}.contamination_contigs.txt"), path("*.contamination_contigs.tsv"), optional: true, emit: contamination_stats
+    tuple val(meta), path("${meta.id}.contamination_contigs.txt"), path("${meta.id}.cont-stats.tsv"), optional: true, emit: contamination_stats
     path "versions.yml"                                                                                               , emit: versions
 
     // TODO: merge detect_decontamination and select_seqs_notin_ids into a single python script
@@ -42,6 +42,12 @@ process DETECT_CONTAMINATION {
     touch \
         "${meta.id}.contamination_contigs.txt" \
         "${meta.id}.cont-stats.tsv" \
-        "${meta.id}_${bin.baseName}_clean.fa"
+        "${bin.baseName}_clean.fa"
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: \$(python --version 2>&1 | sed 's/Python //g')
+        biopython: \$(python -c "import pkg_resources; print(pkg_resources.get_distribution('biopython').version)")
+    END_VERSIONS
     """
 }
