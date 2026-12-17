@@ -4,6 +4,7 @@ import argparse
 import csv
 import sys
 
+# Clade values CAT uses for positions it could not assign to a taxon at a given rank
 UNASSIGNED = ("not classified", "NA", "no support")
 
 
@@ -29,7 +30,11 @@ def get_contamination(cat_file, tax):
     """
     with open(cat_file) as f:
         lines = f.read().splitlines()
+    # Line 1 looks like "# total number of contigs in bin.fa is 123 representing 2,345,678 positions."
+    # The second-to-last word is the bin length in bp, written with thousands separators.
     total_bp = int(lines[0].split()[-2].replace(",", ""))
+    # Index of the table header ("# rank\tclade\t..."), which follows the summary comment lines;
+    # None if no such line exists.
     header_idx = next((i for i, l in enumerate(lines) if l.startswith("# rank")), None)
     if header_idx is None:
         sys.exit(f"No '# rank' header found in {cat_file}")
@@ -37,7 +42,10 @@ def get_contamination(cat_file, tax):
 
     total_cont = 0
     cont_tax = []
+    # Placeholder until the first real clade is seen
     main_tax = "Not classified"
+    # The table lists all ranks in turn; within a rank, CAT sorts clades by
+    # "number of positions", largest first.
     for row in rows:
         if row["rank"] != tax:
             continue
@@ -45,10 +53,13 @@ def get_contamination(cat_file, tax):
         if taxon in UNASSIGNED:
             continue
         if main_tax == "Not classified":
+            # First (largest) real clade is the bin's main lineage
             main_tax = taxon
         else:
+            # Every other clade at this rank is a minority lineage, i.e. contamination
             cont_tax.append(taxon)
             total_cont += int(row["number of positions"])
+    # Share of the whole bin (unclassified bp included) that belongs to contaminating clades
     cont = float(total_cont) / total_bp * 100
     return main_tax, cont_tax, cont
 
@@ -65,10 +76,13 @@ def get_contigs(contig_stats, taxa):
     for row in rows:
         if not row["classification"].startswith("taxid assigned"):
             continue
+        # "Bacillota*: 0.87" -> "Bacillota" (drop the support score and the "*" marker);
+        # a missing field (None) becomes ""
         kingdom, phylum = (
             (row[rank] or "").rsplit(": ", 1)[0].rstrip("*")
             for rank in ("superkingdom", "phylum")
         )
+        # taxa mixes contaminating kingdoms and phyla: a match at either rank excludes the contig
         if kingdom in taxa or phylum in taxa:
             excl_contigs.add(row["contig"])
     return excl_contigs
