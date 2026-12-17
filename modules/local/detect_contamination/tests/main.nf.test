@@ -1,0 +1,102 @@
+nextflow_process {
+
+    name "Test Process DETECT_CONTAMINATION"
+    script "modules/local/detect_contamination/main.nf"
+    process "DETECT_CONTAMINATION"
+
+    tag "modules"
+    tag "detect_contamination"
+
+    // Test inputs are a 4-contig bin with hand-made CAT outputs:
+    //   c1 Pseudomonadota, c2 Bacillota* (1/2), c3 unclassified, c4 Bacillota.
+
+    test("Contaminated bin - minority phylum contigs are removed") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'bin'],
+                    file("${moduleDir}/tests/bin.fa", checkIfExists: true),
+                    file("${moduleDir}/tests/contaminated.summary.txt", checkIfExists: true),
+                    file("${moduleDir}/tests/contaminated.official_names.txt", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            def (meta, contigs, stats) = process.out.contamination_stats[0]
+            assertAll(
+                { assert process.success },
+                // Bacillota contigs (incl. the "*" one) go; the unclassified contig stays
+                { assert path(contigs).readLines() == ['c2', 'c4'] },
+                { assert path(stats).readLines() == [
+                    'Lineage\tBacteria\tPseudomonadota',
+                    'Contamination\t0.00% ()\t40.00% (Bacillota)'
+                ] },
+                { assert path(process.out.cleaned_fasta[0][1]).readLines().findAll { it.startsWith('>') } == ['>c1', '>c3'] },
+                { assert snapshot(process.out).match() }
+            )
+        }
+
+    }
+
+    test("Clean bin - fasta is passed through unchanged") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'bin'],
+                    file("${moduleDir}/tests/bin.fa", checkIfExists: true),
+                    file("${moduleDir}/tests/clean.summary.txt", checkIfExists: true),
+                    file("${moduleDir}/tests/clean.official_names.txt", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            def (meta, contigs, stats) = process.out.contamination_stats[0]
+            assertAll(
+                { assert process.success },
+                { assert path(contigs).readLines().isEmpty() },
+                { assert path(stats).readLines() == [
+                    'Lineage\tBacteria\tPseudomonadota',
+                    'Contamination\t0.00% ()\t0.00% ()'
+                ] },
+                { assert path(process.out.cleaned_fasta[0][1]).md5 == path("${moduleDir}/tests/bin.fa").md5 },
+                { assert snapshot(process.out).match() }
+            )
+        }
+
+    }
+
+    test("Stub") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'bin'],
+                    file("${moduleDir}/tests/bin.fa", checkIfExists: true),
+                    file("${moduleDir}/tests/contaminated.summary.txt", checkIfExists: true),
+                    file("${moduleDir}/tests/contaminated.official_names.txt", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out).match() }
+            )
+        }
+
+    }
+
+}

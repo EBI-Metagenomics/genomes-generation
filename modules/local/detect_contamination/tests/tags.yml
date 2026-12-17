@@ -1,0 +1,4 @@
+detect_contamination:
+- "modules/local/detect_contamination/**"
+- "bin/detect_contamination.py"
+- "bin/select_seqs_notin_ids.py"
