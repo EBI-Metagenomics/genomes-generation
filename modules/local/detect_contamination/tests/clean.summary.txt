@@ -1,0 +1,8 @@
+# total number of contigs in bin.fa is 4 representing 1,000 positions.
+# 3 contigs have taxonomy assigned (75.00%) representing 900 positions (90.00%) in bin.contig2classification.txt.
+#
+# rank	clade	number of contigs	number of ORFs	number of positions
+superkingdom	Bacteria	3	9	900
+superkingdom	not classified	1	1	100
+phylum	Pseudomonadota	3	9	900
+phylum	not classified	1	1	100

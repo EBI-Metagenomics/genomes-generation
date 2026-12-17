@@ -1,0 +1,5 @@
+# contig	classification	reason	lineage	lineage scores	superkingdom	phylum	class	order	family	genus	species
+c1	taxid assigned	based on 3/3 ORFs	1;131567;2;1224	1.00;1.00;1.00;0.90	Bacteria: 1.00	Pseudomonadota: 0.90	no support	no support	no support	no support	no support
+c2	taxid assigned (1/2)	based on 3/3 ORFs	1;131567;2;1239	1.00;1.00;1.00;0.80	Bacteria: 1.00	Pseudomonadota: 0.80	no support	no support	no support	no support	no support
+c3	no taxid assigned	no ORFs found
+c4	taxid assigned	based on 3/3 ORFs	1;131567;2;1239	1.00;1.00;1.00;0.70	Bacteria: 1.00	Pseudomonadota: 0.70	no support	no support	no support	no support	no support
