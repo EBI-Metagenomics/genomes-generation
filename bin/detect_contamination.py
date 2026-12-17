@@ -88,31 +88,39 @@ def get_contigs(contig_stats, taxa):
     return excl_contigs
 
 
-if __name__ == "__main__":
-
+def main():
     parser = argparse.ArgumentParser(
-        description="Detect decontamination on CAT results"
+        description="Detect contamination in a bin from CAT results"
     )
     parser.add_argument(
-        "-s", "--summary", dest="summary", help="[genome_prefix].summary.txt", required=True
+        "-s", "--summary", required=True, help="[genome_prefix].summary.txt"
     )
     parser.add_argument(
-        "-n", "--names", dest="names", help="[genome_prefix].contig2classification.official_names.txt", required=False
+        "-n", "--names", required=True, help="[genome_prefix].contig2classification.official_names.txt"
     )
     parser.add_argument(
-        "-i", "--sample-name", dest="sample_name", help="genome prefix", required=False
+        "-i", "--sample-name", required=True, help="genome prefix, used for output file names"
     )
     args = parser.parse_args()
 
-    res_kingdom = get_contamination(args.summary, "superkingdom")
-    res_phylum = get_contamination(args.summary, "phylum")
-    with open(args.sample_name+".cont-stats.tsv", "w") as outstats:
-        outstats.write("Lineage\t%s\t%s\n" % (res_kingdom[0], res_phylum[0]))
-        outstats.write("Contamination\t%.2f%% (%s)\t%.2f%% (%s)\n" % (res_kingdom[2], ",".join(res_kingdom[1]),
-                                                                  res_phylum[2], ",".join(res_phylum[1])))
-    with open(args.sample_name+".contamination_contigs.txt", "w") as outcontigs:
-        if res_kingdom[1] or res_phylum[1]:
-            excl_tax = res_kingdom[1]+res_phylum[1]
-            excl_contigs = get_contigs(args.names, excl_tax)
-            for c in excl_contigs:
-                outcontigs.write("%s\n" % c)
+    kingdom, kingdom_cont_tax, kingdom_cont = get_contamination(args.summary, "superkingdom")
+    phylum, phylum_cont_tax, phylum_cont = get_contamination(args.summary, "phylum")
+
+    with open(f"{args.sample_name}.cont-stats.tsv", "w") as out:
+        out.write(f"Lineage\t{kingdom}\t{phylum}\n")
+        out.write(
+            f"Contamination\t{kingdom_cont:.2f}% ({','.join(kingdom_cont_tax)})"
+            f"\t{phylum_cont:.2f}% ({','.join(phylum_cont_tax)})\n"
+        )
+
+    # The contigs file is always created; it stays empty when there is no contamination,
+    # which the Nextflow module uses to decide whether to clean the bin.
+    excl_tax = kingdom_cont_tax + phylum_cont_tax
+    excl_contigs = get_contigs(args.names, excl_tax) if excl_tax else set()
+    with open(f"{args.sample_name}.contamination_contigs.txt", "w") as out:
+        for contig in sorted(excl_contigs):
+            out.write(f"{contig}\n")
+
+
+if __name__ == "__main__":
+    main()
