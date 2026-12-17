@@ -1,60 +1,78 @@
 #!/usr/bin/env python3
 
-import sys
 import argparse
+import csv
+import sys
+
+UNASSIGNED = ("not classified", "NA", "no support")
+
+
+def parse_table(lines, required_columns, path):
+    """
+    Parse a CAT table whose first line is the "# "-prefixed column header.
+    Columns are accessed by name so a change in column order between CAT
+    versions cannot silently select the wrong field.
+    """
+    header = lines[0].lstrip("# ").rstrip("\n").split("\t")
+    missing = [c for c in required_columns if c not in header]
+    if missing:
+        sys.exit(f"Column(s) {missing} not found in header of {path}: {header}")
+    # Rows of unclassified contigs are shorter than the header: missing fields become None
+    return csv.DictReader(lines[1:], fieldnames=header, delimiter="\t", quoting=csv.QUOTE_NONE)
+
 
 def get_contamination(cat_file, tax):
-    total_bp = 0
+    """
+    Parse CAT summarise output ([prefix].summary.txt) for a given rank.
+    The first line holds the total genome length; the "# rank" header
+    comes after a few more comment lines.
+    """
+    with open(cat_file) as f:
+        lines = f.read().splitlines()
+    total_bp = int(lines[0].split()[-2].replace(",", ""))
+    header_idx = next((i for i, l in enumerate(lines) if l.startswith("# rank")), None)
+    if header_idx is None:
+        sys.exit(f"No '# rank' header found in {cat_file}")
+    rows = parse_table(lines[header_idx:], ["rank", "clade", "number of positions"], cat_file)
+
     total_cont = 0
     cont_tax = []
     main_tax = "Not classified"
-    linen = 0
-    with open(cat_file, "r") as f:
-        for line in f:
-            linen += 1
-            if linen == 1:
-                total_bp = int(line.split()[-2].replace(',', ''))
-            else:
-                line = line.rstrip()
-                cols = line.split("\t")
-                if cols[0] == tax:
-                    length = int(cols[-1])
-                    taxon = cols[1]
-                    unassigned = taxon in ("not classified", "NA", "no support")
-                    if not unassigned and main_tax == "Not classified":
-                        main_tax = taxon
-                    elif not unassigned:
-                        cont_tax.append(taxon)
-                        total_cont += length
-    cont = float(total_cont)/total_bp*100
+    for row in rows:
+        if row["rank"] != tax:
+            continue
+        taxon = row["clade"]
+        if taxon in UNASSIGNED:
+            continue
+        if main_tax == "Not classified":
+            main_tax = taxon
+        else:
+            cont_tax.append(taxon)
+            total_cont += int(row["number of positions"])
+    cont = float(total_cont) / total_bp * 100
     return main_tax, cont_tax, cont
 
 
 def get_contigs(contig_stats, taxa):
     """
     Parse CAT >= 5 contig2classification.official_names.txt.
-    Rank columns are located from the header (same as CAT summarise does);
-    classified contigs are flagged "taxid assigned" or "taxid assigned (1/2)",
+    Classified contigs are flagged "taxid assigned" or "taxid assigned (1/2)",
     and rank values look like "Bacteria: 1.00" or "Bacteria*: 1.00".
     """
+    with open(contig_stats) as f:
+        rows = parse_table(f.read().splitlines(), ["contig", "classification", "superkingdom", "phylum"], contig_stats)
     excl_contigs = set()
-    superkingdom_idx = None
-    with open(contig_stats, "r") as f:
-        for line in f:
-            cols = line.rstrip("\n").split("\t")
-            if line.startswith("#"):
-                superkingdom_idx = cols.index("superkingdom")
-                continue
-            if superkingdom_idx is None:
-                sys.exit(f"No header with 'superkingdom' column found in {contig_stats}")
-            if cols[1].startswith("taxid assigned") and len(cols) > superkingdom_idx + 1:
-                kingdom, phylum = (
-                    c.rsplit(": ", 1)[0].rstrip("*")
-                    for c in cols[superkingdom_idx:superkingdom_idx + 2]
-                )
-                if kingdom in taxa or phylum in taxa:
-                    excl_contigs.add(cols[0])
+    for row in rows:
+        if not row["classification"].startswith("taxid assigned"):
+            continue
+        kingdom, phylum = (
+            (row[rank] or "").rsplit(": ", 1)[0].rstrip("*")
+            for rank in ("superkingdom", "phylum")
+        )
+        if kingdom in taxa or phylum in taxa:
+            excl_contigs.add(row["contig"])
     return excl_contigs
+
 
 if __name__ == "__main__":
 
